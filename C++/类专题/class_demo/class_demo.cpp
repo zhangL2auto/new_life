@@ -2,12 +2,26 @@
 #include <string>
 #include <cstring>
 #include <utility>
+#include <memory>
+#include <vector>
+#include <list>
+#include <deque>
+#include <stack>
+#include <queue>
+#include <map>
+#include <unordered_map>
+#include <algorithm>
+#include <mutex>
+#include <thread>
+#include <atomic>
+#include <condition_variable>
 using namespace std;
 
 // ============================================================
-// C++ 类：从基础到进阶 完整示例（12 章）
+// C++ 类：从基础到进阶 完整示例（16 章）
 // 编译运行（先 cd 到本目录）：
-//   g++ -std=c++17 class_demo.cpp -o class_demo.exe && ./class_demo.exe
+//   clang++ -std=c++17 class_demo.cpp -o class_demo.exe && ./class_demo.exe
+//   （用 g++ 也行；Xcode 里直接 Cmd+Shift+B / F5）
 // 按章节边看输出边学，配合《类知识点.md》
 // ============================================================
 
@@ -222,6 +236,64 @@ public:
     void start() const { engine_.start(); cout << "  Car2 moving" << endl; }
 };
 
+// ===== 第13章：智能指针（unique / shared / weak）=====
+struct Node {
+    int val;
+    shared_ptr<Node> next;      // 强引用：控制生命周期
+    weak_ptr<Node>   prev;      // 弱引用：不增加计数，用来打破循环
+    explicit Node(int v) : val(v) { cout << "  Node(" << v << ") 构造" << endl; }
+    ~Node() { cout << "  Node(" << val << ") 析构" << endl; }
+};
+
+// ===== 第15章：LRU Cache（list + unordered_map）=====
+class LRUCache {
+public:
+    explicit LRUCache(size_t capacity) : capacity_(capacity) {}
+
+    int get(int key) {
+        auto it = pos_.find(key);
+        if (it == pos_.end()) return -1;      // 未命中
+        touch(it->second);                    // 命中也是"使用"，必须挪到最前
+        return it->second->second;            // map 迭代器 → list 迭代器 → value
+    }
+
+    void put(int key, int value) {
+        auto it = pos_.find(key);
+        if (it != pos_.end()) {               // key 已存在：只更新 value
+            it->second->second = value;
+            touch(it->second);
+            return;
+        }
+
+        items_.push_front({key, value});      // 新 key：先插
+        pos_[key] = items_.begin();
+
+        if (items_.size() > capacity_) {      // 再淘汰（先插后淘汰，capacity==0 也安全）
+            auto last = prev(items_.end());
+            pos_.erase(last->first);          // 先删哈希表（要用它的 key）
+            items_.pop_back();                // 再删链表节点
+        }
+    }
+
+    void print() const {
+        cout << "  cache: ";
+        for (const auto& [k, v] : items_) cout << k << "=" << v << " ";
+        cout << endl;
+    }
+
+private:
+    using Item = pair<int, int>;
+    using Iter = list<Item>::iterator;
+
+    void touch(Iter it) {                     // 挪到链表头，O(1) 零拷贝
+        items_.splice(items_.begin(), items_, it);
+    }
+
+    size_t capacity_;
+    list<Item> items_;                        // 越靠前越新
+    unordered_map<int, Iter> pos_;            // key → 节点迭代器
+};
+
 int main() {
     cout << "=== 第1章 基本语法 & 访问控制 ===" << endl;
     {
@@ -315,6 +387,179 @@ int main() {
     {
         Car2 car;
         car.start();
+    }
+
+    cout << "\n=== 第13章 智能指针 ===" << endl;
+    {
+        auto up = make_unique<int>(42);
+        cout << "  unique_ptr 的值 = " << *up << endl;
+        auto up2 = std::move(up);          // 只能转移，不能拷贝
+        cout << "  move 之后原指针为空? " << (up == nullptr) << endl;
+
+        auto sp1 = make_shared<int>(7);
+        cout << "  shared_ptr 计数 = " << sp1.use_count() << endl;
+        {
+            auto sp2 = sp1;                // 拷贝 → 计数 +1
+            cout << "  拷贝后计数 = " << sp1.use_count() << endl;
+        }
+        cout << "  离开作用域后计数 = " << sp1.use_count() << endl;
+
+        weak_ptr<int> wp = sp1;            // 弱引用：不增加计数
+        cout << "  weak_ptr 不影响计数 = " << sp1.use_count() << endl;
+        if (auto locked = wp.lock()) {     // 提升为 shared_ptr
+            cout << "  lock() 成功，值 = " << *locked << endl;
+        }
+
+        cout << "  --- 用 weak_ptr 打破循环引用 ---" << endl;
+        auto a = make_shared<Node>(1);
+        auto b = make_shared<Node>(2);
+        a->next = b;                       // 强引用
+        b->prev = a;                       // 弱引用，不会形成环
+        cout << "  b 的计数 = " << b.use_count()
+             << "（局部变量 1 + a->next 1，weak 不计入）" << endl;
+        cout << "  即将离开作用域（应该看到两次析构）..." << endl;
+    }
+
+    cout << "\n=== 第14章 STL 容器 ===" << endl;
+    {
+        vector<int> v{3, 1, 4, 1, 5};
+        v.push_back(9);
+        cout << "  vector: ";
+        for (int x : v) cout << x << " ";
+        cout << "(size=" << v.size() << ", capacity=" << v.capacity() << ")" << endl;
+
+        sort(v.begin(), v.end());
+        cout << "  sort 后: ";
+        for (int x : v) cout << x << " ";
+        cout << endl;
+
+        // erase-remove 惯用法：remove 只搬不移除，erase 才真的删
+        v.erase(remove_if(v.begin(), v.end(), [](int x) { return x % 2 == 0; }), v.end());
+        cout << "  去掉偶数后: ";
+        for (int x : v) cout << x << " ";
+        cout << endl;
+
+        list<int> l{1, 2, 3};
+        l.push_front(0);
+        auto it = next(l.begin(), 2);
+        l.splice(l.begin(), l, it);        // O(1) 把节点搬到最前
+        cout << "  list splice 后: ";
+        for (int x : l) cout << x << " ";
+        cout << endl;
+
+        deque<int> d{2, 3};
+        d.push_front(1);                   // deque 两头插入都是 O(1)
+        d.push_back(4);
+        cout << "  deque: ";
+        for (int x : d) cout << x << " ";
+        cout << endl;
+
+        map<string, int> m;
+        m["apple"]++;                      // ⚠️ key 不存在会先插入再自增
+        m["apple"]++;
+        if (m.find("banana") == m.end())
+            cout << "  find(\"banana\") 未找到，且不会插入" << endl;
+        cout << "  map size = " << m.size() << "，apple = " << m["apple"] << endl;
+
+        unordered_map<string, int> um{{"a", 1}, {"b", 2}};
+        cout << "  unordered_map[\"a\"] = " << um["a"] << endl;
+
+        priority_queue<int> pq;
+        for (int x : {3, 1, 4, 1, 5}) pq.push(x);
+        cout << "  priority_queue 堆顶（最大值）= " << pq.top() << endl;
+
+        queue<int> q;
+        q.push(1);
+        q.push(2);
+        cout << "  queue 队头 = " << q.front();
+        q.pop();
+        cout << "，pop 之后队头 = " << q.front() << endl;
+
+        stack<int> st;
+        st.push(1);
+        st.push(2);
+        cout << "  stack 栈顶 = " << st.top() << endl;
+    }
+
+    cout << "\n=== 第15章 LRU Cache ===" << endl;
+    {
+        LRUCache c(2);
+        c.put(1, 1);
+        c.put(2, 2);
+        cout << "  put(1,1), put(2,2)" << endl;
+        c.print();
+
+        cout << "  get(1) = " << c.get(1) << " → 1 变成最新" << endl;
+        c.print();
+
+        cout << "  put(3,3) → 容量满，淘汰最久未使用的 2" << endl;
+        c.put(3, 3);
+        c.print();
+
+        cout << "  get(2) = " << c.get(2) << "（已被淘汰）" << endl;
+    }
+
+    cout << "\n=== 第16章 并发 ===" << endl;
+    {
+        mutex mtx;
+        int counter = 0;
+        vector<thread> pool;
+        for (int i = 0; i < 4; ++i) {
+            pool.emplace_back([&] {
+                for (int k = 0; k < 1000; ++k) {
+                    lock_guard<mutex> lk(mtx);   // RAII：出作用域自动解锁
+                    ++counter;
+                }
+            });
+        }
+        for (auto& t : pool) t.join();
+        cout << "  mutex 保护后 counter = " << counter << "（期望 4000）" << endl;
+
+        atomic<int> ac{0};
+        vector<thread> pool2;
+        for (int i = 0; i < 4; ++i) {
+            pool2.emplace_back([&] {
+                for (int k = 0; k < 1000; ++k) ++ac;   // 原子自增，无需锁
+            });
+        }
+        for (auto& t : pool2) t.join();
+        cout << "  atomic counter = " << ac.load() << "（期望 4000）" << endl;
+
+        cout << "  --- 条件变量：生产者-消费者 ---" << endl;
+        mutex m2;
+        condition_variable cv;
+        queue<int> q2;
+        bool done = false;
+
+        thread producer([&] {
+            for (int i = 0; i < 5; ++i) {
+                {
+                    lock_guard<mutex> lk(m2);
+                    q2.push(i);
+                }
+                cv.notify_one();
+            }
+            {
+                lock_guard<mutex> lk(m2);
+                done = true;
+            }
+            cv.notify_one();
+        });
+
+        thread consumer([&] {
+            for (;;) {
+                unique_lock<mutex> lk(m2);
+                cv.wait(lk, [&] { return !q2.empty() || done; });  // 带谓词，防虚假唤醒
+                if (q2.empty()) break;
+                int v = q2.front();
+                q2.pop();
+                lk.unlock();
+                cout << "  消费 " << v << endl;
+            }
+        });
+
+        producer.join();
+        consumer.join();
     }
 
     return 0;

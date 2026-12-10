@@ -1,5 +1,7 @@
 # 第 3 章：STL 基础
 
+> 看不懂这份先看详细版：[03b_STL基础详解.md](03b_STL基础详解.md)（配 `03b_stl_walkthrough.cpp`，每节都有真实输出）
+>
 > 配套脚本：[stl_tutorial.cpp](stl_tutorial.cpp)
 >
 > 一句话：STL = 容器 + 迭代器 + 算法；别自己造轮子，先会用标准组件。

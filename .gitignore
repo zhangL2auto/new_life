@@ -11,4 +11,5 @@ a.out
 # 无扩展名的可执行文件
 C++/类专题/智能指针与STL/temp
 C++/类专题/智能指针与STL/smart_pointer_tutorial
+C++/类专题/智能指针与STL/lru_cache
 C++/examples/02_class_rule_of_five
